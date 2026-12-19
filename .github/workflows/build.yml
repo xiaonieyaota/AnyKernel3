@@ -825,6 +825,16 @@ jobs:
         working-directory: ${{ env.KERNEL_ROOT }}
         run: bash "$GITHUB_WORKSPACE/scripts/sukisu_seccomp_filter/apply.sh" KernelSU
 
+      # builtin 的 module_blacklist（feature/module_blacklist.c）在合并原生黑名单之外，
+      # 还会改写 sys_call_table 的 init_module/finit_module，并在开机完成后由 kthread
+      # 改回。联发科 MKP 设备（MT6991 等）开机后内核只读区受 hypervisor 保护，恢复
+      # 写入触发 abort 直接 panic，每次开机必现；main 分支只用原生 module_blacklist，
+      # 这里让 builtin 与之一致。
+      - name: 应用 SukiSU-Nova module_blacklist 系统调用表补丁
+        if: inputs.ksu_variant == 'SukiSU-Nova' && inputs.ksu_mode != '禁用KSU'
+        working-directory: ${{ env.KERNEL_ROOT }}
+        run: bash "$GITHUB_WORKSPACE/scripts/sukisu_module_blacklist/apply.sh" KernelSU
+
       - name: 应用 SUSFS 补丁
         if: inputs.enable_susfs
         working-directory: ${{ env.KERNEL_ROOT }}
