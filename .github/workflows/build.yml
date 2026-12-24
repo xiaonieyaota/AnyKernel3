@@ -918,6 +918,12 @@ jobs:
           SUB_LEVEL: ${{ inputs.sub_level }}
         run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh"
           
+      # 在 SUSFS 源码就位后检查 FinaSU 的可选组件。旧版 5.10 即使不启用 SUSFS 也可能缺少缓存查找标志。
+      - name: 检查 FinaSU 可选组件的内核依赖
+        if: inputs.ksu_variant == 'FinaSU' && inputs.ksu_mode != '禁用KSU'
+        working-directory: ${{ env.KERNEL_ROOT }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/finasu_compat/guard_path_hide.py"
+
       - name: 克隆 Droidspaces 补丁仓库
         if: inputs.droidspaces != 'off'
         run: |
