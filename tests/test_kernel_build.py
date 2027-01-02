@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from scripts.susfs_fixes import inline
+from scripts.update_workflow_choices import build_options
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -87,6 +88,54 @@ class KernelBuildTests(unittest.TestCase):
         self.assertEqual(self.args.read_text().splitlines(),
                          ["thin", "common/build.config.gki.aarch64", "CC=/usr/bin/ccache clang"])
         self.assertEqual(self.output.read_text(), f"KERNEL_DIST={self.dist.as_posix()}\n")
+
+    def test_diting_profile_stays_out_of_other_kernel_families(self):
+        data = dict(kernel_version="5.10", android_version="android12", lts="5.10.276",
+                    entries=[dict(kernel="5.10.269", date="2026-10")])
+        self.assertEqual(build_options(data)[-2:], [
+            "269 (2026-10) [diting-LineageOS]", "lts (5.10.276) [diting-LineageOS]"])
+        self.assertFalse(any("diting" in v for v in build_options(dict(data, android_version="android13"))))
+        self.step("prepare", expected=1, DITING_LINEAGE="true")
+        self.assertEqual(self.config.read_text(), CHANGED)
+
+    def test_diting_checks_first_stage_module_crcs_even_without_ksu(self):
+        self.env.update(ANDROID_VERSION="android12", KERNEL_VERSION="5.10", DITING_LINEAGE="true")
+        self.dist = self.root / "out/android12-5.10/dist"
+        self.image()
+        executable(self.root / "build/build.sh", ":")
+        executable(self.root / "common/scripts/config", 'printf "%s " "$@" > config.args')
+        self.step("prepare")
+        self.assertIn("-d CMA_DEBUGFS -d PAGE_OWNER -d PAGE_PINNER -d DEBUG_FS",
+                      (self.root / "config.args").read_text())
+        config = self.dist / "Image.config"
+        enabled = b"CONFIG_MODULES=y\nCONFIG_MODVERSIONS=y\n"
+        config.write_bytes(enabled)
+        versions = self.dist / "vmlinux.symvers"
+        # Values imported by the diting vendor ramdisk, in vmlinux.symvers format.
+        symbols = """0xd8fcf566 regmap_field_read
+0xf08baf67 regmap_field_update_bits_base
+0xcba9f643 __devm_regmap_init_mmio_clk
+0xea4209ca devm_regmap_field_alloc
+0xeb1872f4 kmalloc_caches
+0x66db42df kmem_cache_alloc_trace
+0x1c66529e cma_alloc
+0x4cf65b8e runqueues
+0xf1b48dad wake_up_process
+0xdc902f8d sched_setscheduler
+0xbd48ba40 ufshcd_pltfrm_init
+0x7a9a70af ufshcd_pltfrm_resume
+0xe7e54b4d ufshcd_remove
+"""
+        symbols = symbols.replace("\n", "\tvmlinux\tEXPORT_SYMBOL_GPL\t\n")
+        versions.write_text(symbols.replace("0xd8fcf566", "0xf8f9964e"))
+        self.assertIn("regmap_field_read CRC", self.step("compile", expected=1))
+        versions.write_text(symbols.split("\n", 1)[1])
+        self.assertIn("missing", self.step("compile", expected=1))
+        versions.write_text(symbols)
+        config.write_bytes(enabled + b"CONFIG_DEBUG_FS=y\n")
+        self.step("compile", expected=1)
+        config.write_bytes(enabled)
+        self.step("compile")
 
     def test_kleaf_reuses_delta_and_preserves_failed_attempt(self):
         self.image()

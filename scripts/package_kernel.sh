@@ -2,6 +2,23 @@
 set -euo pipefail
 
 cp "$KERNEL_DIST/Image" "$ANYKERNEL3/Image"
+if [[ $ANDROID_VERSION-$KERNEL_VERSION == android12-5.10 ]]; then
+  installer="$ANYKERNEL3/anykernel.sh"
+  if [[ ${DITING_LINEAGE:-false} == true ]]; then
+    sed -i -e 's/^do\.devicecheck=.*/do.devicecheck=1/' \
+      -e 's/^device\.name1=.*/device.name1=diting/' "$installer"
+    grep -Fxq 'do.devicecheck=1' "$installer"
+    grep -Fxq 'device.name1=diting' "$installer"
+  fi
+  # Compare the target slot's unpacked kernel before AK3 writes boot.
+  guard="$(dirname "$0")/diting_boot.sh"
+  [[ -s $guard && $(grep -c '^split_boot$' "$installer") == 1 ]] || {
+    echo "::error::Cannot locate the AK3 split_boot hook"
+    exit 1
+  }
+  sed -i "/^split_boot\$/r $guard" "$installer"
+  grep -Fxq 'check_diting_boot' "$installer"
+fi
 if [[ $UPLOAD_MODE != '上传全部' ]]; then
   # upload-artifact creates the AK3 ZIP directly from this directory.
   mkdir -p "$GITHUB_WORKSPACE/AnyKernel3-package"
@@ -31,6 +48,7 @@ if [[ $ANDROID_VERSION == android12 ]]; then
 fi
 
 prefix="$ANDROID_VERSION-$KERNEL_VERSION.$NAME_SUBLEVEL-$OS_PATCH_LEVEL"
+if [[ ${DITING_LINEAGE:-false} == true ]]; then prefix+="-diting-LineageOS"; fi
 for image in Image Image.gz Image.lz4; do
   suffix=${image#Image}
   boot="boot${suffix/./-}.img"

@@ -70,6 +70,8 @@ on:
           - "257 (2026-07)"
           - "269 (2026-10)"
           - "lts (5.10.276)"
+          - "269 (2026-10) [diting-LineageOS]"
+          - "lts (5.10.276) [diting-LineageOS]"
 
       sub_level_a13_5_10:
         description: "Android 13-5.10 子版本 (选择后自动匹配安全补丁级别；仅 Android 13 + 内核 5.10 时生效)"
@@ -570,6 +572,7 @@ jobs:
     with:
       android_version: ${{ needs.resolve-version.outputs.android_version }}
       kernel_version: ${{ inputs.kernel_version }}
+      diting_lineage: ${{ needs.resolve-version.outputs.android_version == 'android12' && endsWith(inputs.sub_level_a12_5_10, ' [diting-LineageOS]') }}
       sub_level: ${{ needs.resolve-version.outputs.sub_level }}
       display_sub: ${{ needs.resolve-version.outputs.display_sub }}
       os_patch_level: ${{ needs.resolve-version.outputs.os_patch_level }}

@@ -35,7 +35,7 @@ class PackageKernelTests(unittest.TestCase):
                     ak.mkdir()
                     (dist / "Image").write_bytes(b"Image")
                     (dist / "Image.lz4").write_bytes(b"LZ4")
-                    (ak / "anykernel.sh").write_text("AnyKernel3")
+                    (ak / "anykernel.sh").write_bytes(b"do.devicecheck=0\ndevice.name1=\nsplit_boot\nwrite_boot\n")
                     bash_env = work / "test-env.sh"
                     bash_env.write_text("""zip() {
   [[ $1 == -r && -s Image && -s anykernel.sh ]]
@@ -103,6 +103,9 @@ echo "$7" >> "$GITHUB_WORKSPACE/avb.log"
                     )
                     self.assertEqual(result.returncode, 0,
                                      result.stdout + result.stderr + "\n" + str(work))
+                    installer = (ak / "anykernel.sh").read_text(encoding="utf-8")
+                    self.assertIn("do.devicecheck=0", installer)
+                    self.assertEqual("check_diting_boot" in installer, android == "android12")
                     if mode != "上传全部":
                         self.assertEqual((work / "AnyKernel3-package/Image").read_bytes(), b"Image")
                         self.assertFalse((work / "curl.log").exists())
@@ -122,6 +125,50 @@ echo "$7" >> "$GITHUB_WORKSPACE/avb.log"
                         self.assertEqual(len(attempts), 2 if fail_primary else 1)
                     else:
                         self.assertFalse((work / "curl.log").exists())
+
+
+    def test_diting_boot_check_runs_before_writing_target_slot(self):
+        # Sequential regmap + UFS CRCs from the respective arm64 images.
+        gki = bytes.fromhex("4e96f9f86a50c839 0000 c2871c2cb380e79a")
+        los = bytes.fromhex("66f5fcd867af8bf0 0000 40ba48bdaf709a7a")
+        with TemporaryDirectory() as temp:
+            work = Path(temp)
+            dist, ak = work / "dist", work / "AnyKernel3"
+            dist.mkdir()
+            ak.mkdir()
+            (dist / "Image").write_bytes(los)
+            (ak / "anykernel.sh").write_bytes(b"""# AK3 stub
+properties() { '
+do.devicecheck=0
+device.name1=
+'; }
+getprop() { echo "$DEVICE"; }
+abort() { echo "$1"; exit 10; }
+split_boot() { test -s "$SPLITIMG/kernel"; }
+split_boot
+echo write_boot
+""")
+            packaged = work / "AnyKernel3-package"
+            env = dict(os.environ, ANDROID_VERSION="android12", KERNEL_VERSION="5.10",
+                       ANYKERNEL3=ak.as_posix(), GITHUB_WORKSPACE=work.as_posix(),
+                       KERNEL_DIST=dist.as_posix(), AKHOME=packaged.as_posix(),
+                       SPLITIMG=work.as_posix(), UPLOAD_MODE="AK3", DITING_LINEAGE="true")
+            subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, check=True)
+            script = packaged / "anykernel.sh"
+            installer = script.read_text(encoding="utf-8")
+            self.assertIn("do.devicecheck=1\ndevice.name1=diting\n", installer)
+            for current, incoming, device, status in [
+                (gki, los, "diting", 10), (los, gki, "diting", 10),
+                (los, los, "diting", 0), (gki, gki, "diting", 0),
+                (los[:8], gki, "diting", 0), (los, gki, "other", 0),
+            ]:
+                with self.subTest(device=device, current=current, incoming=incoming):
+                    (work / "kernel").write_bytes(current)
+                    (packaged / "Image").write_bytes(incoming)
+                    run = subprocess.run(["sh", str(script)], cwd=work,
+                                         env=dict(env, DEVICE=device), capture_output=True)
+                    self.assertEqual(run.returncode, status, run.stderr)
+                    self.assertEqual(b"write_boot" in run.stdout, status == 0)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,10 @@ on:
       kernel_version:
         required: true
         type: string
+      diting_lineage:
+        required: false
+        type: boolean
+        default: false
       sub_level:
         required: true
         type: string
@@ -129,6 +133,7 @@ jobs:
       KSU_VARIANT: ${{ inputs.ksu_variant }}
       ANDROID_VERSION: ${{ inputs.android_version }}
       KERNEL_VERSION: ${{ inputs.kernel_version }}
+      DITING_LINEAGE: ${{ inputs.diting_lineage }}
       ENABLE_SUSFS: ${{ (inputs.enable_susfs && inputs.ksu_mode == '关闭' && 'true') || 'false' }}
       ENABLE_DROIDSPACES: ${{ inputs.droidspaces != 'off' }}
       ENABLE_BBG: ${{ inputs.use_bbg }}
@@ -450,6 +455,7 @@ jobs:
           else
             AK3_NAME="${KSU_VARIANT}_kernel-$CONFIG"
           fi
+          if [[ $DITING_LINEAGE == true ]]; then AK3_NAME+="-diting-LineageOS"; fi
           echo "AK3_NAME=$AK3_NAME" >> "$GITHUB_ENV"
           echo "AnyKernel3 命名: $AK3_NAME"
 

@@ -6,6 +6,16 @@ build_config=common/build.config.gki.aarch64
 fragment=arch/arm64/configs/ksu.fragment
 
 prepare() {
+  if [[ ${DITING_LINEAGE:-false} == true ]]; then
+    if [[ $ANDROID_VERSION-$KERNEL_VERSION != android12-5.10 || ! -f build/build.sh ]]; then
+      echo "::error::diting-LineageOS 仅适用于 Android 12 / 5.10"
+      return 1
+    fi
+    # Match sm8450-common's vendor/debugfs.config. PAGE_OWNER and friends
+    # can select DEBUG_FS again, changing regmap and block layer layouts.
+    bash common/scripts/config --file "$DEFCONFIG" \
+      -d CMA_DEBUGFS -d PAGE_OWNER -d PAGE_PINNER -d DEBUG_FS
+  fi
   if [[ -f $build_config ]]; then
     sed -i -e 's/BUILD_SYSTEM_DLKM=1/BUILD_SYSTEM_DLKM=0/' \
       -e '\|MODULES_ORDER=android/gki_aarch64_modules|d' \
@@ -50,13 +60,13 @@ verify_image() {
       return 1
     fi
   fi
-  if [[ $ENABLE_SUSFS == true || $ENABLE_DROIDSPACES == true ||
+  if [[ ${DITING_LINEAGE:-false} == true || $ENABLE_SUSFS == true || $ENABLE_DROIDSPACES == true ||
         $ENABLE_BBG == true || $ENABLE_NETWORK == true ]]; then
     if ! sh common/scripts/extract-ikconfig "$image" > "$config"; then
       echo "::error::无法从 Image 提取最终内核配置，停止打包"
       return 1
     fi
-    bash "$GITHUB_WORKSPACE/scripts/verify_features.sh" "$config"
+    bash "$GITHUB_WORKSPACE/scripts/verify_features.sh" "$config" "$dist/vmlinux.symvers"
     if [[ $ENABLE_SUSFS == true ]]; then
       python3 "$GITHUB_WORKSPACE/scripts/susfs_fixes/inline.py" verify "$KSU_VARIANT" "$config"
     fi

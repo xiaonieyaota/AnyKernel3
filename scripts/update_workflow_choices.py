@@ -70,6 +70,10 @@ def build_options(data: dict) -> list[str]:
     lts = data.get("lts")
     if lts:
         lines.append(f"lts ({lts})")
+    # Keep the device ABI opt-in and out of the generic release matrix.
+    if (data.get("android_version"), data.get("kernel_version")) == ("android12", "5.10"):
+        lines.extend(f"{item} [diting-LineageOS]" for item in lines.copy()
+                     if item.startswith(("269 (", "lts (")))
     return lines
 
 
